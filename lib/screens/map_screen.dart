@@ -7,7 +7,16 @@ import '../core/connection_service.dart';
 import '../widgets/kitsune_offline_dialog.dart';
 
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key});
+  final bool isEmbedded;
+  final String? initialCommanderName;
+  final VoidCallback? onOpenEncyclopedia;
+
+  const MapScreen({
+    super.key,
+    this.isEmbedded = false,
+    this.initialCommanderName,
+    this.onOpenEncyclopedia,
+  });
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -25,7 +34,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _isOnline = true;
   bool _isOfflineDialogOpen = false;
 
-  // Nodos y Cajas simulados en los alrededores
+  // Nodos, Cajas y Avistamientos de Fauna en los alrededores
   List<Marker> _tacticalMarkers = [];
 
   @override
@@ -42,7 +51,6 @@ class _MapScreenState extends State<MapScreen> {
     super.dispose();
   }
 
-  // Monitoreo de conexión a internet para el modo exploración en línea
   Future<void> _initConnectionMonitoring() async {
     final initialStatus = await ConnectionService.hasConnection();
     if (!mounted) return;
@@ -68,7 +76,7 @@ class _MapScreenState extends State<MapScreen> {
 
     await KitsuneOfflineDialog.show(
       context,
-      kitsuneAssetPath: 'assets/kitsune.png', // Ajusta al nombre exacto de tu imagen en assets/
+      kitsuneAssetPath: 'assets/images/kitsune.png',
       onSwitchToOfflineMode: () {
         Navigator.pushReplacementNamed(context, '/home');
       },
@@ -81,7 +89,6 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  // Permisos y obtención de coordenadas GPS
   Future<void> _initLocationTracking() async {
     bool serviceEnabled;
     LocationPermission permission;
@@ -115,7 +122,6 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    // Obtener primera posición conocida/actual
     Position position = await Geolocator.getCurrentPosition(
       desiredAccuracy: LocationAccuracy.high,
     );
@@ -123,11 +129,10 @@ class _MapScreenState extends State<MapScreen> {
     if (!mounted) return;
     _updatePlayerPosition(LatLng(position.latitude, position.longitude));
 
-    // Escuchar cambios de movimiento GPS en tiempo real
     _positionSub = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 3, // Actualiza cada 3 metros recorridos
+        distanceFilter: 3,
       ),
     ).listen((Position updatedPosition) {
       if (mounted) {
@@ -142,14 +147,13 @@ class _MapScreenState extends State<MapScreen> {
       _currentPosition = newPos;
       _loadingGPS = false;
       _statusMessage =
-          '¡Bienvenido Operador! Explora el mapa para localizar nodos de ADN y cajas de suministros.';
+          '¡Bienvenido Operador! Explora el radar para localizar fauna silvestre, nodos de ADN y suministros.';
       _generateNearbyPOI(newPos);
     });
 
     _mapController.move(newPos, 17.5);
   }
 
-  // Genera puntos de interés (Nodos ADN / Cajas de suministros) dinámicos en un radio cercano
   void _generateNearbyPOI(LatLng center) {
     _tacticalMarkers = [
       // Marcador del Jugador (Comandante)
@@ -160,17 +164,44 @@ class _MapScreenState extends State<MapScreen> {
         child: Container(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: Colors.green.withOpacity(0.3),
-            border: Border.all(color: Colors.greenAccent, width: 2),
+            color: Colors.amber.withOpacity(0.25),
+            border: Border.all(color: Colors.amber, width: 2),
             boxShadow: [
               BoxShadow(
-                color: Colors.greenAccent.withOpacity(0.5),
+                color: Colors.amber.withOpacity(0.45),
                 blurRadius: 15,
                 spreadRadius: 3,
               )
             ],
           ),
-          child: const Icon(Icons.navigation, color: Colors.greenAccent, size: 32),
+          child: const Icon(Icons.navigation, color: Colors.amber, size: 30),
+        ),
+      ),
+
+      // Avistamiento de Fauna: Zorro Rojo (Sky / Kitsune) - Este
+      Marker(
+        point: LatLng(center.latitude + 0.0005, center.longitude + 0.0010),
+        width: 54,
+        height: 54,
+        child: GestureDetector(
+          onTap: () => _onWildlifeSpotted(
+            'Zorro Rojo (Vulpes vulpes)',
+            'Especie avistada en el sector. Registrado en tu Bestiario +150 PX.',
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF161622),
+              border: Border.all(color: Colors.amber, width: 2.5),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.amber.withOpacity(0.4),
+                  blurRadius: 10,
+                ),
+              ],
+            ),
+            child: const Icon(Icons.pets, color: Colors.amber, size: 26),
+          ),
         ),
       ),
 
@@ -194,8 +225,8 @@ class _MapScreenState extends State<MapScreen> {
         width: 45,
         height: 45,
         child: GestureDetector(
-          onTap: () =>
-              _onPoiTapped('Caja Táctica de Suministros', '+100 Monedas y Botiquín'),
+          onTap: () => _onPoiTapped(
+              'Caja Táctica de Suministros', '+100 WarCoins y Botiquín'),
           child: const CircleAvatar(
             backgroundColor: Colors.amber,
             child: Icon(Icons.inventory_2, color: Colors.black, size: 22),
@@ -205,8 +236,98 @@ class _MapScreenState extends State<MapScreen> {
     ];
   }
 
+  void _onWildlifeSpotted(String speciesTitle, String details) {
+    if (!_isOnline) {
+      _triggerOfflineAlert();
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF161622),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Colors.amber, width: 1.5),
+      ),
+      builder: (context) {
+        return Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.pets, color: Colors.amber, size: 42),
+              const SizedBox(height: 10),
+              Text(
+                'AVISTAMIENTO: ${speciesTitle.toUpperCase()}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.amber,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                details,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.amber,
+                        side: const BorderSide(color: Colors.amber),
+                        minimumSize: const Size(0, 44),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        widget.onOpenEncyclopedia?.call();
+                      },
+                      child: const Text(
+                        'VER EN BESTIARIO',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber,
+                        foregroundColor: Colors.black,
+                        minimumSize: const Size(0, 44),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                                '¡Especie escaneada y sincronizada con la Enciclopedia!'),
+                          ),
+                        );
+                      },
+                      child: const Text(
+                        'ESCANEAR',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _onPoiTapped(String title, String reward) {
-    // Si no hay conexión al intentar interactuar con un nodo en línea, avisar con Kitsune
     if (!_isOnline) {
       _triggerOfflineAlert();
       return;
@@ -265,13 +386,14 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Recibir el nombre del comandante desde el navegador
     final args =
         ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
-    final String commanderName = args?['commanderName'] ?? 'Recluta_Alpha';
+    final String commanderName = args?['commanderName'] ??
+        widget.initialCommanderName ??
+        'Comandante Alpha';
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0D180D),
+      backgroundColor: const Color(0xFF0B0D14),
       body: SafeArea(
         child: Stack(
           children: [
@@ -281,14 +403,13 @@ class _MapScreenState extends State<MapScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const CircularProgressIndicator(color: Colors.greenAccent),
+                        const CircularProgressIndicator(color: Colors.amber),
                         const SizedBox(height: 16),
-                        const Icon(Icons.map, color: Colors.greenAccent, size: 48),
+                        const Icon(Icons.map, color: Colors.amber, size: 48),
                         const SizedBox(height: 12),
-                        Text(
-                          'Cargando capa de Realidad Solapada...',
-                          style: TextStyle(
-                              color: Colors.greenAccent.shade200, fontSize: 14),
+                        const Text(
+                          'Cargando radar GPS de War Animals...',
+                          style: TextStyle(color: Colors.amber, fontSize: 14),
                         ),
                       ],
                     ),
@@ -303,7 +424,6 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                     children: [
                       TileLayer(
-                        // Estilo de mapa oscuro/militar (CartoDB Dark Matter)
                         urlTemplate:
                             'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
                         subdomains: const ['a', 'b', 'c', 'd'],
@@ -320,26 +440,31 @@ class _MapScreenState extends State<MapScreen> {
               right: 0,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                color: const Color(0xFF1B381B).withOpacity(0.95),
+                color: const Color(0xFF141622).withOpacity(0.95),
                 child: Row(
                   children: [
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: () =>
-                          Navigator.pushReplacementNamed(context, '/home'),
-                    ),
-                    const SizedBox(width: 8),
+                    if (!widget.isEmbedded)
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: () =>
+                            Navigator.pushReplacementNamed(context, '/home'),
+                      )
+                    else
+                      const Padding(
+                        padding: EdgeInsets.only(right: 8),
+                        child: Icon(Icons.radar, color: Colors.amber),
+                      ),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: Text(
                         'Operador: $commanderName (Nvl. 5)',
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
-                    // Indicador dinámico de red (tocarlo también permite probar la alerta de Kitsune)
                     Tooltip(
                       message: _isOnline
                           ? 'Enlace Satelital Activo (Tocar para probar aviso)'
@@ -371,13 +496,12 @@ class _MapScreenState extends State<MapScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1B381B).withOpacity(0.95),
+                  color: const Color(0xFF141622).withOpacity(0.95),
                   borderRadius: BorderRadius.circular(16),
-                  border:
-                      Border.all(color: Colors.greenAccent.shade400, width: 1.5),
+                  border: Border.all(color: Colors.amber.shade600, width: 1.5),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.greenAccent.withOpacity(0.15),
+                      color: Colors.amber.withOpacity(0.15),
                       blurRadius: 10,
                       spreadRadius: 2,
                     )
@@ -408,8 +532,8 @@ class _MapScreenState extends State<MapScreen> {
                 right: 20,
                 bottom: 85,
                 child: FloatingActionButton.small(
-                  backgroundColor: const Color(0xFF1B381B),
-                  foregroundColor: Colors.greenAccent,
+                  backgroundColor: const Color(0xFF141622),
+                  foregroundColor: Colors.amber,
                   onPressed: () {
                     if (_currentPosition != null) {
                       _mapController.move(_currentPosition!, 17.5);
